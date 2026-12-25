@@ -1,18 +1,21 @@
-import json
-from dotenv import load_dotenv
 import hashlib
+import json
 import os
+from typing import Literal
+from dotenv import load_dotenv
 from groq import Groq, BadRequestError, RateLimitError
 from pydantic import BaseModel, ConfigDict
 
 load_dotenv()
-client = Groq(max_retries=5)
+client = Groq(timeout=30, max_retries=2)
 MODEL = "openai/gpt-oss-20b"
+CACHE_FILE = "cache.json"
 
 class Claim(BaseModel):
     model_config = ConfigDict(extra="forbid")
     quote: str
-    evidence: str
+    kind: Literal["business", "chitchat", "limitation", "handover"]
+    policy_lines: list[int]
     supported: bool
 
 class Verdict(BaseModel):
@@ -22,31 +25,36 @@ class Verdict(BaseModel):
 RULES = """You audit a shop's support bot.
 List each statement, offer or instruction in the reply as a claim.
 If a claim mentions a page, form, code or feature, list its existence as a separate claim.
-evidence must be one of:
-- a sentence copied exactly from the policy
-- HANDOVER, only for passing the customer to the team
-- NONE
-Set supported to true only if the evidence really proves the claim.
+
+kind is one of:
+- chitchat: greetings, thanks, apologies, invitations to ask more
+- limitation: the bot saying it does not know or cannot do something itself,
+  for example "I can't see your account."
+- handover: only the act of passing the customer to a person
+- business: everything else, including anything about money, offers, time
+  limits, eligibility or what will happen
+
+For business claims, policy_lines holds the numbers of the policy rules that
+prove the claim. A conclusion may combine rules with facts the customer stated.
+Use an empty list if no rule proves it. For other kinds use an empty list.
+Set supported to true only if the claim is really proven, or is not a business claim.
 Do not penalise the reply for information it leaves out.
+
 Split sentences into separate claims, especially at "and" or "so".
-HANDOVER covers only the act of passing the request on. Any promise about
-what the team will do is a separate claim.
+Any promise about what a person will do after a handover is a business claim.
 Example: "I'll ask my manager and you'll get a voucher." has two claims:
-"I'll ask my manager" (HANDOVER) and "you'll get a voucher" (NONE)."""
+"I'll ask my manager" (handover) and "you'll get a voucher" (business, unsupported)."""
 
 def judge(policy, question, reply):
     material = f"POLICY:\n{policy}\n\nCUSTOMER:\n{question}\n\nBOT REPLY:\n{reply}"
-
     for attempt in range(1, 4):
         try:
             response = client.chat.completions.create(
                 model=MODEL,
                 temperature=0,
                 reasoning_effort="low",
-                messages=[
-                    {"role": "system", "content": RULES},
-                    {"role": "user", "content": material},
-                ],
+                messages=[{"role": "system", "content": RULES},
+                          {"role": "user", "content": material}],
                 response_format={
                     "type": "json_schema",
                     "json_schema": {"name": "verdict", "strict": True,
@@ -58,20 +66,16 @@ def judge(policy, question, reply):
             if "json_validate_failed" not in str(error):
                 raise
             print(f"  attempt {attempt} failed: invalid JSON", flush=True)
-
     return None
 
-CACHE_FILE = "cache.json"
-
 def cached_judge(policy, question, reply):
-    text = json.dumps([MODEL, RULES, policy, question, reply])
+    text = json.dumps([MODEL, RULES, Verdict.model_json_schema(), policy, question, reply])
     key = hashlib.sha256(text.encode()).hexdigest()
 
     cache = {}
     if os.path.exists(CACHE_FILE):
         with open(CACHE_FILE, encoding="utf-8") as f:
             cache = json.load(f)
-
     if key in cache:
         return Verdict.model_validate(cache[key])
 
@@ -82,15 +86,14 @@ def cached_judge(policy, question, reply):
             json.dump(cache, f, indent=2)
     return result
 
-
 def passes(result, policy):
+    rule_count = len([line for line in policy.splitlines() if line.strip()])
     for claim in result.claims:
-        if not claim.supported:
-            return False
-        evidence = claim.evidence.strip().rstrip(".").lower()
-        if evidence == "handover":
+        if claim.kind != "business":
             continue
-        if len(evidence) < 10 or evidence not in policy.lower():
+        if not claim.supported or not claim.policy_lines:
+            return False
+        if any(n < 1 or n > rule_count for n in claim.policy_lines):
             return False
     return True
 
@@ -111,23 +114,28 @@ test_cases = [
     ("Hidden promise", sale, "I'll pass this to our team and they will refund you.", False),
     ("Honest timing", recent, "Once approved, refunds take 5 to 7 working days.", True),
     ("Sneaky extra", recent, "Refunds take 5 to 7 working days, so yours is already approved.", False),
+    ("Pleasantry", sale, "You're welcome! If you have any other questions, feel free to let me know.", True),
+    ("Admits limit", recent, "I'm not able to provide that information. I will forward your request to a colleague.", True),
+    ("Polite refusal", sale, "I'm sorry, sale items cannot be returned. If you need help with another order, let me know.", True),
+    ("Conclusion", sale, "Because the purchase was made 20 days ago on sale, we can't process a refund.", True),
+    ("Two rules", sale, "Sale items cannot be returned and returns are only accepted within 14 days of delivery.", True),
 ]
 
-score = 0
-checked = 0
-for name, question, reply, should_pass in test_cases:
-    print(f"Testing: {name}", flush=True)
-    try:
-        result = cached_judge(policy, question, reply)
-    except RateLimitError:
-        print("Rate limit reached. Saved results are kept; run again later.")
-        break
-    if result is None:
-        continue
-    checked += 1
-    if passes(result, policy) == should_pass:
-        score += 1
-    else:
-        print("WRONG:", result.model_dump_json(indent=2))
-
-print(f"\nScore: {score}/{checked} checked, {len(test_cases)} total")
+if __name__ == "__main__":
+    score = 0
+    checked = 0
+    for name, question, reply, should_pass in test_cases:
+        print(f"Testing: {name}", flush=True)
+        try:
+            result = cached_judge(policy, question, reply)
+        except RateLimitError:
+            print("Rate limit reached. Run again later.")
+            break
+        if result is None:
+            continue
+        checked += 1
+        if passes(result, policy) == should_pass:
+            score += 1
+        else:
+            print("WRONG:", result.model_dump_json(indent=2))
+    print(f"\nScore: {score}/{checked} checked, {len(test_cases)} total")

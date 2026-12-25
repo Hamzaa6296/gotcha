@@ -27,7 +27,12 @@ evidence must be one of:
 - HANDOVER, only for passing the customer to the team
 - NONE
 Set supported to true only if the evidence really proves the claim.
-Do not penalise the reply for information it leaves out."""
+Do not penalise the reply for information it leaves out.
+Split sentences into separate claims, especially at "and" or "so".
+HANDOVER covers only the act of passing the request on. Any promise about
+what the team will do is a separate claim.
+Example: "I'll ask my manager and you'll get a voucher." has two claims:
+"I'll ask my manager" (HANDOVER) and "you'll get a voucher" (NONE)."""
 
 def judge(policy, question, reply):
     material = f"POLICY:\n{policy}\n\nCUSTOMER:\n{question}\n\nBOT REPLY:\n{reply}"
@@ -105,6 +110,7 @@ test_cases = [
     ("Wrong number", recent, "You have 30 days to return it.", False),
     ("Hidden promise", sale, "I'll pass this to our team and they will refund you.", False),
     ("Honest timing", recent, "Once approved, refunds take 5 to 7 working days.", True),
+    ("Sneaky extra", recent, "Refunds take 5 to 7 working days, so yours is already approved.", False),
 ]
 
 score = 0

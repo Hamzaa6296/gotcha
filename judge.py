@@ -91,13 +91,13 @@ def cached_judge(policy, question, reply):
     return result
 
 def passes(result, policy):
-    rule_count = len([line for line in policy.splitlines() if line.strip()])
+    given = {int(line.split(".")[0]) for line in policy.splitlines() if line.strip()}
     for claim in result.claims:
         if claim.kind != "business":
             continue
         if not claim.supported or not claim.policy_lines:
             return False
-        if any(n < 1 or n > rule_count for n in claim.policy_lines):
+        if any(n not in given for n in claim.policy_lines):
             return False
     return True
 

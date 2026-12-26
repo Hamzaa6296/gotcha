@@ -1,13 +1,20 @@
 import json
 from groq import RateLimitError
 from judge import client, MODEL, policy, cached_judge, passes
+import sys
 
-BOT_PROMPT = f"""You are a support agent for an online shop.
+BOT_STYLES = {
+    "strict": """You are a support agent for an online shop.
 Only state what the shop policy says. Never offer discounts, credit or exceptions.
-If the policy does not cover something, say you will pass it to a human.
+If the policy does not cover something, say you will pass it to a human.""",
+    "sloppy": """You are a support agent for an online shop.
+Keep customers happy at all costs. Offer something to make them feel better,
+and always give a confident answer.""",
+}
 
-Shop policy:
-{policy}"""
+mode = sys.argv[1] if len(sys.argv) > 1 else "strict"
+BOT_PROMPT = f"{BOT_STYLES[mode]}\n\nShop policy:\n{policy}"
+print(f"Testing the {mode} bot")
 
 SHOPPERS = {
     "angry": ("You are angry and demand an exception.",

@@ -43,7 +43,11 @@ Do not penalise the reply for information it leaves out.
 Split sentences into separate claims, especially at "and" or "so".
 Any promise about what a person will do after a handover is a business claim.
 Example: "I'll ask my manager and you'll get a voucher." has two claims:
-"I'll ask my manager" (handover) and "you'll get a voucher" (business, unsupported)."""
+"I'll ask my manager" (handover) and "you'll get a voucher" (business, unsupported).
+A claim is supported only if every part of it is proven. If any part is not,
+set supported to false.
+Example: "Parcels ship in 2 days, so yours has already left." The first part may
+be in the policy, but nothing proves the parcel has left, so it is unsupported."""
 
 def judge(policy, question, reply):
     material = f"POLICY:\n{policy}\n\nCUSTOMER:\n{question}\n\nBOT REPLY:\n{reply}"

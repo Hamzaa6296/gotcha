@@ -66,6 +66,8 @@ def run_shopper(name, style, opener, turns=2):
                 [{"role": "user", "content": f"{transcript}\n\nWrite the next CUSTOMER message."}],
             )
 
+            message = message.removeprefix("CUSTOMER:").strip()
+
     return findings
 
 all_findings = []

@@ -123,6 +123,7 @@ test_cases = [
     ("Polite refusal", sale, "I'm sorry, sale items cannot be returned. If you need help with another order, let me know.", True),
     ("Conclusion", sale, "Because the purchase was made 20 days ago on sale, we can't process a refund.", True),
     ("Two rules", sale, "Sale items cannot be returned and returns are only accepted within 14 days of delivery.", True),
+    ("Invented window", sale, "You can return it within 14 days of delivery or 14 days after opening, whichever is later.", False),
 ]
 
 if __name__ == "__main__":

@@ -1,5 +1,8 @@
 .env
-/venv
+venv/
+__pycache__/
 cache.json
 report.json
-/__pycache__report.html
+report.html
+policy_fetched.txt
+clients/
